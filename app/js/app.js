@@ -302,7 +302,7 @@
     if (!lab.skill) lab.skill = priorities()[0].s;
     const concept = !E.SKILLS[lab.skill].gen;
     const head = () => `<h1>Accounting Mastery Lab</h1><p class="lead">Adaptive loop: explain → show → guided → independent → variation → challenge, with surprise retrieval of earlier skills. Target is chosen from your evidence (weakness × exam weight).</p>
-      <div class="card row" style="justify-content:space-between"><div><div class="muted small">Current target</div><b>${esc(E.SKILLS[lab.skill].name)}</b> ${unitPill(E.SKILLS[lab.skill].unit)} ${stTag(skillStats(lab.skill).st)}</div><div class="row"><select id="pickSk"><option value="">Change target…</option>${priorities().map(p => `<option value="${p.s}">${esc(E.SKILLS[p.s].name)} (${STATUS[p.x.st][0]})</option>`).join('')}</select></div></div>
+      <div class="card row" style="justify-content:space-between"><div><div class="muted small">Current target</div><b>${esc(E.SKILLS[lab.skill].name)}</b> ${unitPill(E.SKILLS[lab.skill].unit)} ${stTag(skillStats(lab.skill).st)}</div><div class="row"><select id="pickSk"><option value="">Change target…</option>${E.UNIT_ORDER.map(u => `<optgroup label="${E.UNITS[u]}">${priorities().filter(p => E.SKILLS[p.s].unit === u).map(p => `<option value="${p.s}">${esc(E.SKILLS[p.s].name)} (${STATUS[p.x.st][0]})</option>`).join('')}</optgroup>`).join('')}</select></div></div>
       <div class="stage">${STAGES.map((s, i) => `<span class="${i === lab.stage ? 'on' : i < lab.stage ? 'done' : ''}">${s}</span>`).join('')}</div><div id="labhost"></div>`;
     view.innerHTML = head();
     $('#pickSk').onchange = (e) => { if (e.target.value) { lab.skill = e.target.value; lab.stage = 0; lab.misses = 0; ROUTES.lab(); } };
@@ -370,7 +370,7 @@
     setCrumb('Teach It Back'); n = n === undefined ? Math.floor(Math.random() * C.TEACH.length) : +n;
     const t = C.TEACH[n], prev = S.teach.filter(x => x.n === n).slice(-1)[0];
     view.innerHTML = `<h1>Teach It Back</h1><p class="lead">Explain it as if to someone who has never taken accounting. "Check my explanation" looks for each key idea and for known misconceptions, then asks follow-up questions about what's missing. You can also tick the key points yourself or copy it for Claude to grade.</p>
-      <div class="card row"><select id="tp">${C.TEACH.map((x, i) => `<option value="${i}" ${i === n ? 'selected' : ''}>${E.UNITS[x.u]}: ${esc(x.p.slice(0, 80))}…</option>`).join('')}</select><button class="btn sec sm" id="rnd">Random</button></div>
+      <div class="card row"><select id="tp">${E.UNIT_ORDER.map(u => `<optgroup label="${E.UNITS[u]}">${C.TEACH.map((x, i) => x.u !== u ? '' : `<option value="${i}" ${i === n ? 'selected' : ''}>${E.UNITS[x.u]}: ${esc(x.p.slice(0, 80))}…</option>`).join('')}</optgroup>`).join('')}</select><button class="btn sec sm" id="rnd">Random</button></div>
       <div class="card">${unitPill(t.u)} <span class="small muted">${t.obj.join(', ')}</span><h2 style="margin:10px 0">${esc(t.p)}</h2><textarea id="tx" placeholder="Your explanation…">${prev ? esc(prev.text) : ''}</textarea>
       <div class="row" style="margin-top:10px"><button class="btn" id="auto">Check my explanation</button><button class="btn sec" id="chk">Self-check key points</button><button class="btn sec" id="cp">Copy for Claude to grade</button></div><div id="kp"></div></div>
       ${S.teach.length ? `<p class="small muted">${S.teach.length} explanations saved. Average score: ${Math.round(S.teach.reduce((s, x) => s + x.score, 0) / S.teach.length * 100)}% of key points.</p>` : ''}`;
