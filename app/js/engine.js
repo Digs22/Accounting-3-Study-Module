@@ -726,5 +726,5 @@
     return q;
   }
 
-  root.ENGINE = { rng, R, S, G, MISTAKES, SKILLS, UNITS, UNIT_ORDER, TABLE, TABLE_RATES, TABLE_N, TERMS, factor, generate, toMC, money, num, fmtVal, round2, rd, tbl, tacct, gapFor };
+  root.ENGINE = { rng, R, S, G, MISTAKES, SKILLS, UNITS, UNIT_ORDER, TABLE, TABLE_RATES, TABLE_N, TERMS, factor, generate, toMC, money, num, fmtVal, round2, rd, tbl, tacct, gapFor, Q, D, co, pctS, fx, MONTHS, ord, pickTerm, amortTable }; // Q..amortTable shared with js/engine-plus.js
 })(typeof window !== 'undefined' ? window : globalThis);
