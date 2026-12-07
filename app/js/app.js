@@ -33,16 +33,16 @@
   }
   function diagnose(q, val) { // mistake tag for a wrong numeric answer
     if (!isFinite(val)) return 'other';
-    const d = (q.distractors || []).find(x => Math.abs(x.v - val) <= Math.max(q.tol || 1, Math.abs(x.v) * 0.002));
-    if (d) return d.tag;
+    const d = E.diagnoseResp(q, val);
+    if (d.tag) return d.tag;
     if (Math.abs(Math.abs(val) - Math.abs(q.answer)) <= Math.max(q.tol || 1, Math.abs(q.answer) * 0.0005) && Math.sign(val) !== Math.sign(q.answer)) return 'gain-loss-reversed';
     if (q.answer && Math.abs(val - q.answer) / Math.abs(q.answer) < 0.04) return 'arithmetic';
     return q.demand === 'rearrange' ? 'rearrangement' : q.demand === 'multistep' ? 'multistep-chain' : 'other';
   }
   function grade(q, resp) { // resp: index for mc, string for num
-    if (q.type === 'mc') { const ok = resp === q.correct; return { ok, tag: ok ? null : ((q.choiceTags && q.choiceTags[resp]) || 'other'), shown: q.choices[resp] }; }
-    const v = parseNum(resp), ok = isFinite(v) && Math.abs(v - q.answer) <= (q.tol || 0.5);
-    return { ok, tag: ok ? null : diagnose(q, v), shown: isFinite(v) ? E.fmtVal(v, q.fmt) : String(resp) };
+    if (q.type === 'mc') { const ok = resp === q.correct, d = ok ? {} : E.diagnoseResp(q, resp); return { ok, tag: ok ? null : d.tag, why: d.why || null, alts: d.alts || [], shown: q.choices[resp] }; }
+    const v = parseNum(resp), ok = isFinite(v) && Math.abs(v - q.answer) <= (q.tol || 0.5), d = ok || !isFinite(v) ? {} : E.diagnoseResp(q, v);
+    return { ok, tag: ok ? null : diagnose(q, v), why: d.why || null, alts: d.alts || [], shown: isFinite(v) ? E.fmtVal(v, q.fmt) : String(resp) };
   }
   function record(q, g, o) {
     o = o || {};
@@ -164,9 +164,9 @@
       const g = gaveUp ? { ok: false, tag: 'other', shown: '(gave up)' } : grade(q, resp), ms = Date.now() - t0;
       record(q, g, { mode: opts.mode, ms, conf, assisted: hintN > 0 || gaveUp && opts.mode === 'lab-guided', why: opts.why ? ($('#why', host) || {}).value : null });
       if (q.type === 'mc') host.querySelectorAll('.choice').forEach((b, i) => { b.disabled = true; if (i === q.correct) b.classList.add('ok'); else if (i === resp) b.classList.add('no'); });
-      const m = !g.ok && g.tag && E.MISTAKES[g.tag];
+      const mh = E.mistakeHTML(g);
       $('#fb', host).innerHTML = `<div class="fb ${g.ok ? 'ok' : 'no'}"><b>${g.ok ? 'Correct.' : gaveUp ? 'Here is the full solution.' : 'Not quite.'}</b> ${q.type === 'num' && !g.ok ? `Correct answer: <b>${E.fmtVal(q.answer, q.fmt)}</b>${gaveUp ? '' : ` · you entered ${esc(g.shown)}`}.` : ''}
-        ${m && g.tag !== 'other' ? `<div style="margin-top:6px"><b>Likely mistake:</b> ${esc(m.label)}. ${esc(m.fix)}</div>` : ''}${g.ok && conf === 'Guess' ? '<div style="margin-top:6px">You marked this as a guess — it counts, but make sure the reasoning below matches yours.</div>' : ''}${hintN ? `<div class="small" style="margin-top:6px">Hints used: ${hintN} (logged as assisted, not independent).</div>` : ''}</div>
+        ${mh ? `<div style="margin-top:6px">${mh}</div>` : ''}${g.ok && conf === 'Guess' ? '<div style="margin-top:6px">You marked this as a guess — it counts, but make sure the reasoning below matches yours.</div>' : ''}${hintN ? `<div class="small" style="margin-top:6px">Hints used: ${hintN} (logged as assisted, not independent).</div>` : ''}</div>
         <div class="sol"><b>Solution</b><ol>${q.solution.map(s => `<li>${s}</li>`).join('')}</ol></div>
         ${opts.onNext ? `<div class="row" style="margin-top:12px"><button class="btn" id="next">${opts.nextLabel || 'Next question'}</button></div>` : ''}`;
       ['#check', '#hint', '#giveup'].forEach(id => { const b = $(id, host); if (b) b.disabled = true; });
@@ -503,7 +503,7 @@
       ${Object.keys(tags).length ? `<div class="card"><b>Mistake patterns this exam</b><ul>${Object.entries(tags).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<li>${esc(E.MISTAKES[t].label)} ×${n} — ${esc(E.MISTAKES[t].fix)}</li>`).join('')}</ul><p class="small muted">These are now in your mistake notebook and raise those skills' priority in the Mastery Lab.</p></div>` : ''}
       <div class="row noprint" style="margin-bottom:12px"><a class="btn" href="#/lab">Drill my weakest skills</a><button class="btn sec" id="newx">Back to exams</button><label class="small"><input type="checkbox" id="onlyWrong"> show only missed questions</label></div>
       <h2>Question review</h2><div id="rv">${X.qs.map((q, i) => `<div class="card q ${q.res.ok ? 'rv-ok' : 'rv-bad'}"><div class="row small"><b>Q${i + 1}</b>${unitPill(q.unit)}${srcPill(q)}<span class="status ${q.res.ok ? 'st-strong' : 'st-crit'}">${q.res.ok ? 'Correct' : 'Incorrect'}</span>${E.SKILLS[q.skill] ? `<span class="muted">${esc(E.SKILLS[q.skill].name)}</span>` : ''}</div><div style="margin-top:8px">${q.stem || ''}</div><div class="ask">${q.ask}</div>
-        <p class="small">Your answer: <b>${esc(stripTags(q.res.shown))}</b> · Correct: <b>${q.type === 'mc' ? L[q.correct] + '. ' + q.choices[q.correct] : E.fmtVal(q.answer, q.fmt)}</b>${!q.res.ok && q.res.tag && q.res.tag !== 'other' ? ` · <i>Likely mistake: ${esc(E.MISTAKES[q.res.tag].label)}</i>` : ''}</p><details ${q.res.ok ? '' : 'open'}><summary class="small">Step-by-step solution${q.official ? ' (course method)' : ''}</summary><div class="sol"><ol>${q.solution.map(s => `<li>${s}</li>`).join('')}</ol></div></details>${!q.res.ok && E.SKILLS[q.skill] ? `<a class="btn sm sec" href="#/practice/${q.skill}">Practice this skill</a>` : ''}</div>`).join('')}</div>`;
+        <p class="small">Your answer: <b>${esc(stripTags(q.res.shown))}</b> · Correct: <b>${q.type === 'mc' ? L[q.correct] + '. ' + q.choices[q.correct] : E.fmtVal(q.answer, q.fmt)}</b></p>${!q.res.ok && E.mistakeHTML(q.res) ? `<p class="small">${E.mistakeHTML(q.res)}</p>` : ''}<details ${q.res.ok ? '' : 'open'}><summary class="small">Step-by-step solution${q.official ? ' (course method)' : ''}</summary><div class="sol"><ol>${q.solution.map(s => `<li>${s}</li>`).join('')}</ol></div></details>${!q.res.ok && E.SKILLS[q.skill] ? `<a class="btn sm sec" href="#/practice/${q.skill}">Practice this skill</a>` : ''}</div>`).join('')}</div>`;
     $('#newx').onclick = () => { S.examRun = null; save(); ROUTES.exam(); };
     $('#onlyWrong').onchange = (e) => view.querySelectorAll('.rv-ok').forEach(c => c.style.display = e.target.checked ? 'none' : '');
   }

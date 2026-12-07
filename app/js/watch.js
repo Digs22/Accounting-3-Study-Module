@@ -225,11 +225,12 @@
     $('#ckSub', o).onclick = () => {
       const typed = $('#ckNum', o).value.trim(); if (sel === null && !typed) return; attempt++;
       let ok, tag, shown;
-      if (typed) { const g = APP.grade(q, typed); ok = g.ok; tag = g.tag; shown = g.shown; }
-      else { ok = sel === mc.correct; tag = ok ? null : (mc.choiceTags[sel] || 'other'); shown = mc.choices[sel]; o.querySelectorAll('.choice').forEach((b, i) => b.classList.toggle('no', !ok && i === sel)); }
+      let g0;
+      if (typed) { g0 = APP.grade(q, typed); ok = g0.ok; tag = g0.tag; shown = g0.shown; }
+      else { ok = sel === mc.correct; g0 = ok ? { ok } : Object.assign({ ok }, E.diagnoseResp(mc, sel)); tag = ok ? null : g0.tag; shown = mc.choices[sel]; o.querySelectorAll('.choice').forEach((b, i) => b.classList.toggle('no', !ok && i === sel)); }
       track(sc, ok, attempt, tag, shown, E.fmtVal(q.answer, q.fmt), q);
-      const m = !ok && tag && !['other', 'arithmetic', 'concept'].includes(tag) && E.MISTAKES[tag];
-      $('#ckOut', o).innerHTML = `<div class="fb ${ok ? 'ok' : 'no'}"><b>${ok ? (attempt === 1 ? 'Correct on the first try.' : 'Correct after a retry.') : 'Not quite.'}</b>${ok ? '' : `<div style="margin-top:6px">${m ? `<b>Likely misconception:</b> ${esc(m.label)}. ${esc(m.fix)}` : tag === 'arithmetic' ? 'Your answer is close — likely an arithmetic slip. Recheck each step.' : 'This answer doesn\'t point to one specific error.'}</div>`}</div>`;
+      const mh = ok ? '' : E.mistakeHTML(g0, { word: 'Likely misconception', skip: ['arithmetic', 'concept'] });
+      $('#ckOut', o).innerHTML = `<div class="fb ${ok ? 'ok' : 'no'}"><b>${ok ? (attempt === 1 ? 'Correct on the first try.' : 'Correct after a retry.') : 'Not quite.'}</b>${ok ? '' : `<div style="margin-top:6px">${mh ? mh : tag === 'arithmetic' ? 'Your answer is close — likely an arithmetic slip. Recheck each step.' : 'This answer doesn\'t point to one specific error.'}</div>`}</div>`;
       if (ok || attempt >= 2) return done();
       $('#ckOut', o).insertAdjacentHTML('beforeend', '<div class="row" style="margin-top:10px"><button class="btn sec" id="ckTry">Try again</button><button class="btn sec" id="ckShow">Show the solution</button></div>');
       $('#ckTry', o).onclick = () => { sel = null; $('#ckNum', o).value = ''; o.querySelectorAll('.choice').forEach(b => b.classList.remove('sel', 'no')); $('#ckOut', o).innerHTML = '<div class="small muted" style="margin-top:8px">Second attempt — counts as "correct after a retry."</div>'; };
