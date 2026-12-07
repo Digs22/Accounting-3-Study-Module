@@ -2,14 +2,14 @@
 // actually contains, then rewrites the matrix with real statuses: built | n/a | pending (Checkpoint E) | GAP.
 // Fails if any mode that should exist is a GAP.
 const fs = require('fs'), path = require('path');
-require('../app/js/taccount.js'); require('../app/js/engine.js'); require('../app/js/content.js'); require('../app/js/journal.js');
+require('../app/js/taccount.js'); require('../app/js/engine.js'); require('../app/js/engine-plus.js'); require('../app/js/content.js'); require('../app/js/journal.js');
 const E = globalThis.ENGINE, C = globalThis.CONTENT, J = globalThis.JE_CORE;
 const csvPath = path.join(__dirname, '../research/coverage-matrix.csv');
 const lines = fs.readFileSync(csvPath, 'utf8').trim().split(/\r?\n/), head = lines[0].split(','), modes = head.slice(2);
 const appSrc = fs.readFileSync(path.join(__dirname, '../app/js/app.js'), 'utf8');
 const sect = (name) => appSrc.slice(appSrc.indexOf(name), appSrc.indexOf('];', appSrc.indexOf(name)) + 2);
 const diagSkills = [...sect('const DIAG = [').matchAll(/\['([a-z_]+)'/g)].map(m => m[1]);
-const examSkills = [...appSrc.slice(appSrc.indexOf('const EXAM_PLAN'), appSrc.indexOf('function buildExam')).matchAll(/'([a-z]+_[a-z]+)'/g)].map(m => m[1]);
+const examSkills = [...appSrc.slice(appSrc.indexOf('const EXAM_PLAN'), appSrc.indexOf('function offQ')).matchAll(/'([a-z]+(?:_[a-z]+)+)'/g)].map(m => m[1]);
 
 // objectives each piece of content covers
 const cover = { guide: new Set(), formula: new Set(), practice: new Set(), flashcards: new Set(), diagnostic: new Set(), mastery: new Set(), journal: new Set(), exam: new Set() };

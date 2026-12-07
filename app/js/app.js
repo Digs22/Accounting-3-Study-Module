@@ -33,16 +33,16 @@
   }
   function diagnose(q, val) { // mistake tag for a wrong numeric answer
     if (!isFinite(val)) return 'other';
-    const d = (q.distractors || []).find(x => Math.abs(x.v - val) <= Math.max(q.tol || 1, Math.abs(x.v) * 0.002));
-    if (d) return d.tag;
+    const d = E.diagnoseResp(q, val);
+    if (d.tag) return d.tag;
     if (Math.abs(Math.abs(val) - Math.abs(q.answer)) <= Math.max(q.tol || 1, Math.abs(q.answer) * 0.0005) && Math.sign(val) !== Math.sign(q.answer)) return 'gain-loss-reversed';
     if (q.answer && Math.abs(val - q.answer) / Math.abs(q.answer) < 0.04) return 'arithmetic';
     return q.demand === 'rearrange' ? 'rearrangement' : q.demand === 'multistep' ? 'multistep-chain' : 'other';
   }
   function grade(q, resp) { // resp: index for mc, string for num
-    if (q.type === 'mc') { const ok = resp === q.correct; return { ok, tag: ok ? null : ((q.choiceTags && q.choiceTags[resp]) || 'other'), shown: q.choices[resp] }; }
-    const v = parseNum(resp), ok = isFinite(v) && Math.abs(v - q.answer) <= (q.tol || 0.5);
-    return { ok, tag: ok ? null : diagnose(q, v), shown: isFinite(v) ? E.fmtVal(v, q.fmt) : String(resp) };
+    if (q.type === 'mc') { const ok = resp === q.correct, d = ok ? {} : E.diagnoseResp(q, resp); return { ok, tag: ok ? null : d.tag, why: d.why || null, alts: d.alts || [], shown: q.choices[resp] }; }
+    const v = parseNum(resp), ok = isFinite(v) && Math.abs(v - q.answer) <= (q.tol || 0.5), d = ok || !isFinite(v) ? {} : E.diagnoseResp(q, v);
+    return { ok, tag: ok ? null : diagnose(q, v), why: d.why || null, alts: d.alts || [], shown: isFinite(v) ? E.fmtVal(v, q.fmt) : String(resp) };
   }
   function record(q, g, o) {
     o = o || {};
@@ -164,9 +164,9 @@
       const g = gaveUp ? { ok: false, tag: 'other', shown: '(gave up)' } : grade(q, resp), ms = Date.now() - t0;
       record(q, g, { mode: opts.mode, ms, conf, assisted: hintN > 0 || gaveUp && opts.mode === 'lab-guided', why: opts.why ? ($('#why', host) || {}).value : null });
       if (q.type === 'mc') host.querySelectorAll('.choice').forEach((b, i) => { b.disabled = true; if (i === q.correct) b.classList.add('ok'); else if (i === resp) b.classList.add('no'); });
-      const m = !g.ok && g.tag && E.MISTAKES[g.tag];
+      const mh = E.mistakeHTML(g);
       $('#fb', host).innerHTML = `<div class="fb ${g.ok ? 'ok' : 'no'}"><b>${g.ok ? 'Correct.' : gaveUp ? 'Here is the full solution.' : 'Not quite.'}</b> ${q.type === 'num' && !g.ok ? `Correct answer: <b>${E.fmtVal(q.answer, q.fmt)}</b>${gaveUp ? '' : ` · you entered ${esc(g.shown)}`}.` : ''}
-        ${m && g.tag !== 'other' ? `<div style="margin-top:6px"><b>Likely mistake:</b> ${esc(m.label)}. ${esc(m.fix)}</div>` : ''}${g.ok && conf === 'Guess' ? '<div style="margin-top:6px">You marked this as a guess — it counts, but make sure the reasoning below matches yours.</div>' : ''}${hintN ? `<div class="small" style="margin-top:6px">Hints used: ${hintN} (logged as assisted, not independent).</div>` : ''}</div>
+        ${mh ? `<div style="margin-top:6px">${mh}</div>` : ''}${g.ok && conf === 'Guess' ? '<div style="margin-top:6px">You marked this as a guess — it counts, but make sure the reasoning below matches yours.</div>' : ''}${hintN ? `<div class="small" style="margin-top:6px">Hints used: ${hintN} (logged as assisted, not independent).</div>` : ''}</div>
         <div class="sol"><b>Solution</b><ol>${q.solution.map(s => `<li>${s}</li>`).join('')}</ol></div>
         ${opts.onNext ? `<div class="row" style="margin-top:12px"><button class="btn" id="next">${opts.nextLabel || 'Next question'}</button></div>` : ''}`;
       ['#check', '#hint', '#giveup'].forEach(id => { const b = $(id, host); if (b) b.disabled = true; });
@@ -290,7 +290,7 @@
       <div class="card"><b>By type of thinking required</b> <span class="small muted">(diagnostic and later questions with a known type)</span><table style="margin-top:8px"><thead><tr><th>Question type</th><th>Correct</th><th>Accuracy</th><th>Most common error</th></tr></thead><tbody>${Object.keys(DEMAND).map(d => { const a = S.attempts.filter(x => x.demand === d && !x.assisted), ok = a.filter(x => x.ok).length, tg = {}; a.filter(x => !x.ok && x.tag).forEach(x => tg[x.tag] = (tg[x.tag] || 0) + 1); const top = Object.entries(tg).sort((p, q) => q[1] - p[1])[0]; return `<tr><td>${DEMAND[d]}</td><td>${a.length ? ok + '/' + a.length : '—'}</td><td>${a.length ? pct(ok / a.length) : '—'}</td><td class="small">${top ? esc((E.MISTAKES[top[0]] || E.MISTAKES.other).label) : '—'}</td></tr>`; }).join('')}</tbody></table></div>
       <div class="card"><table><thead><tr><th>Topic</th><th>Accuracy</th><th>Concept understanding</th><th>Speed</th><th>Confidence</th><th>Priority</th></tr></thead><tbody>
       ${rows.map(r => { const tg = S.mistakes.filter(m => m.skill === r.s).slice(-1)[0]; const c = r.conf.map(a => a.conf[0]).join(''); return `<tr><td>${esc(E.SKILLS[r.s].name)}<div class="small muted">${E.UNITS[E.SKILLS[r.s].unit]}</div></td><td>${pct(r.x.acc)} <span class="small muted">(${r.x.n})</span></td><td class="small">${tg ? esc((E.MISTAKES[tg.tag] || E.MISTAKES.other).label) : 'no errors yet'}</td><td>${r.x.avgMs ? Math.round(r.x.avgMs / 1000) + 's' : '—'}</td><td class="small">${c || '—'}</td><td>${stTag(r.x.st)}</td></tr>`; }).join('')}</tbody></table>
-      <p class="small muted">Confidence column: last answers as G(uess)/U(nsure)/S(ure). Speed is the average time per independent answer; the real exam allows about 2.4 minutes per question if it has ~43 questions (estimated).</p></div>
+      <p class="small muted">Confidence column: last answers as G(uess)/U(nsure)/S(ure). Speed is the average time per independent answer; the real exam allows about 2.3 minutes per question (45 questions in 105 minutes, the practice exam format).</p></div>
       <div class="card"><b>Study plan</b><ol>${priorities().slice(0, 6).map(p => `<li>${esc(E.SKILLS[p.s].name)} — ${STATUS[p.x.st][0].toLowerCase()} → <a href="#/lab">Mastery Lab</a> or <a href="#/practice/${p.s}">drill</a></li>`).join('')}<li>Then a <a href="#/exam">timed practice exam</a> and review the <a href="#/mistakes">mistake notebook</a>.</li></ol></div>`;
   };
 
@@ -302,7 +302,7 @@
     if (!lab.skill) lab.skill = priorities()[0].s;
     const concept = !E.SKILLS[lab.skill].gen;
     const head = () => `<h1>Accounting Mastery Lab</h1><p class="lead">Adaptive loop: explain → show → guided → independent → variation → challenge, with surprise retrieval of earlier skills. Target is chosen from your evidence (weakness × exam weight).</p>
-      <div class="card row" style="justify-content:space-between"><div><div class="muted small">Current target</div><b>${esc(E.SKILLS[lab.skill].name)}</b> ${unitPill(E.SKILLS[lab.skill].unit)} ${stTag(skillStats(lab.skill).st)}</div><div class="row"><select id="pickSk"><option value="">Change target…</option>${priorities().map(p => `<option value="${p.s}">${esc(E.SKILLS[p.s].name)} (${STATUS[p.x.st][0]})</option>`).join('')}</select></div></div>
+      <div class="card row" style="justify-content:space-between"><div><div class="muted small">Current target</div><b>${esc(E.SKILLS[lab.skill].name)}</b> ${unitPill(E.SKILLS[lab.skill].unit)} ${stTag(skillStats(lab.skill).st)}</div><div class="row"><select id="pickSk"><option value="">Change target…</option>${E.UNIT_ORDER.map(u => `<optgroup label="${E.UNITS[u]}">${priorities().filter(p => E.SKILLS[p.s].unit === u).map(p => `<option value="${p.s}">${esc(E.SKILLS[p.s].name)} (${STATUS[p.x.st][0]})</option>`).join('')}</optgroup>`).join('')}</select></div></div>
       <div class="stage">${STAGES.map((s, i) => `<span class="${i === lab.stage ? 'on' : i < lab.stage ? 'done' : ''}">${s}</span>`).join('')}</div><div id="labhost"></div>`;
     view.innerHTML = head();
     $('#pickSk').onchange = (e) => { if (e.target.value) { lab.skill = e.target.value; lab.stage = 0; lab.misses = 0; ROUTES.lab(); } };
@@ -370,7 +370,7 @@
     setCrumb('Teach It Back'); n = n === undefined ? Math.floor(Math.random() * C.TEACH.length) : +n;
     const t = C.TEACH[n], prev = S.teach.filter(x => x.n === n).slice(-1)[0];
     view.innerHTML = `<h1>Teach It Back</h1><p class="lead">Explain it as if to someone who has never taken accounting. "Check my explanation" looks for each key idea and for known misconceptions, then asks follow-up questions about what's missing. You can also tick the key points yourself or copy it for Claude to grade.</p>
-      <div class="card row"><select id="tp">${C.TEACH.map((x, i) => `<option value="${i}" ${i === n ? 'selected' : ''}>${E.UNITS[x.u]}: ${esc(x.p.slice(0, 80))}…</option>`).join('')}</select><button class="btn sec sm" id="rnd">Random</button></div>
+      <div class="card row"><select id="tp">${E.UNIT_ORDER.map(u => `<optgroup label="${E.UNITS[u]}">${C.TEACH.map((x, i) => x.u !== u ? '' : `<option value="${i}" ${i === n ? 'selected' : ''}>${E.UNITS[x.u]}: ${esc(x.p.slice(0, 80))}…</option>`).join('')}</optgroup>`).join('')}</select><button class="btn sec sm" id="rnd">Random</button></div>
       <div class="card">${unitPill(t.u)} <span class="small muted">${t.obj.join(', ')}</span><h2 style="margin:10px 0">${esc(t.p)}</h2><textarea id="tx" placeholder="Your explanation…">${prev ? esc(prev.text) : ''}</textarea>
       <div class="row" style="margin-top:10px"><button class="btn" id="auto">Check my explanation</button><button class="btn sec" id="chk">Self-check key points</button><button class="btn sec" id="cp">Copy for Claude to grade</button></div><div id="kp"></div></div>
       ${S.teach.length ? `<p class="small muted">${S.teach.length} explanations saved. Average score: ${Math.round(S.teach.reduce((s, x) => s + x.score, 0) / S.teach.length * 100)}% of key points.</p>` : ''}`;
@@ -391,40 +391,86 @@
     };
   };
 
-  // ---- Timed exam ----
-  // ESTIMATED format: 36 five-choice MC + 7 fill-in, modeled on the Exam 2 practice exam; unit mix from research/blueprint.md
-  const EXAM_PLAN = { PPE: { mc: ['ppe_concepts', 'ppe_concepts', 'ppe_concepts', 'ppe_capitalize', 'ppe_lumpsum', 'ppe_methods', 'ppe_methods', 'ppe_methods', 'ppe_methods', 'ppe_change', 'ppe_disposal', 'ppe_disposal'], fill: ['ppe_change', 'ppe_disposal'] },
-    EQ: { mc: ['eq_concepts', 'eq_concepts', 'eq_issue', 'eq_treasury', 'eq_treasury', 'eq_dividends', 'eq_dividends', 'eq_se', 'eq_ratios'], fill: ['eq_treasury', 'eq_dividends'] },
-    TVM: { mc: ['tvm_concepts', 'tvm_concepts', 'tvm_lump', 'tvm_annuity', 'tvm_annuity', 'tvm_payment', 'tvm_solve', 'tvm_compare'], fill: ['tvm_annuity', 'tvm_payment'] },
-    DEBT: { mc: ['debt_concepts', 'debt_concepts', 'debt_amort', 'debt_amort', 'debt_lease', 'debt_lease', 'debt_ratios'], fill: ['debt_lease'] } };
+  // ---- Timed exams ----
+  // Format evidence: the Exam 3 practice exam (Carmen, Nov 28) = 40 multiple choice + 5 fill-in; Exam 3 = 105 minutes, 180 points (190 available).
+  // Generated mock = same 40 + 5 shape and the practice exam's unit mix (TVM 8 · PP&E 12 · Debt 9 · Equity 16 of 45).
+  const OFF = window.OFFICIAL || null;
+  const EXAM_PLAN = { TVM: { mc: ['tvm_concepts', 'tvm_lump', 'tvm_lump', 'tvm_annuity', 'tvm_annuity', 'tvm_solve', 'tvm_payment', 'tvm_multi'] },
+    PPE: { mc: ['ppe_concepts', 'ppe_concepts', 'ppe_concepts', 'ppe_concepts', 'ppe_lumpsum', 'ppe_methods', 'ppe_methods', 'ppe_methods', 'ppe_disposal', 'ppe_disposal', 'ppe_change'] },
+    DEBT: { mc: ['debt_concepts', 'debt_concepts', 'debt_amort', 'debt_ratios', 'debt_ratios'] },
+    EQ: { mc: ['eq_concepts', 'eq_concepts', 'eq_concepts', 'eq_concepts', 'eq_concepts', 'eq_concepts', 'eq_issue', 'eq_issue', 'eq_treasury', 'eq_treasury', 'eq_treasury', 'eq_dividends', 'eq_dividends', 'eq_ratios', 'eq_ratios', 'eq_year'] } };
+  const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
+  function fillQ(s) { let q; for (let k = 0; k < 20; k++) { q = makeQ(s, 3, false); if (q.type !== 'mc') break; } return q; }
   function buildExam() {
-    const mc = [], fill = [];
-    Object.keys(EXAM_PLAN).forEach(u => { EXAM_PLAN[u].mc.forEach(s => mc.push(makeQ(s, Math.random() < 0.35 ? 3 : 2, true))); EXAM_PLAN[u].fill.forEach(s => { let q; for (let k = 0; k < 20; k++) { q = makeQ(s, 3, false); if (q.type !== 'mc') break; } fill.push(q); }); });
+    const mc = [];
+    Object.keys(EXAM_PLAN).forEach(u => EXAM_PLAN[u].mc.forEach(s => mc.push(makeQ(s, Math.random() < 0.35 ? 3 : 2, true))));
+    const fill = ['ppe_multi', 'debt_lease_multi', 'debt_lease_multi', pickOne(['tvm_multi', 'eq_year']), pickOne(['debt_amort', 'ppe_change', 'eq_year', 'ppe_multi'])].map(fillQ);
     return mc.sort(() => Math.random() - 0.5).concat(fill.sort(() => Math.random() - 0.5));
   }
-  // hook: once C.PE has the official Exam 3 practice exam (posted ~Dec 2), it becomes a second exam option
-  const UNIT_CONCEPT = { TVM: 'tvm_concepts', PPE: 'ppe_concepts', DEBT: 'debt_concepts', EQ: 'eq_concepts' };
-  function officialExam() { return C.PE.map(p => p[2] ? { skill: UNIT_CONCEPT[p[0]], unit: p[0], type: 'mc', stem: '', ask: esc(p[1]), choices: p[2].map(esc), correct: p[3], choiceTags: p[2].map(() => 'other'), solution: [p[4] || 'See the official key.'], level: 2, official: true } : { skill: UNIT_CONCEPT[p[0]], unit: p[0], type: 'num', fmt: 'money', stem: '', ask: esc(p[1]), answer: p[3], tol: 1, distractors: [], solution: [p[4]], level: 3, official: true }); }
+  function offQ(o) {
+    const q = Object.assign({}, o, { stem: o.stem || '', level: 2, solution: o.sol, official: true });
+    if (q.type === 'mc') q.choiceTags = o.choices.map(() => 'other'); else q.distractors = [];
+    return q;
+  }
+  const UNIT_KEYS = ['TVM', 'PPE', 'DEBT', 'EQ'];
+  function offPool(srcs, units) { return OFF ? srcs.flatMap(k => OFF[k]).filter(q => units.indexOf(q.unit) >= 0) : []; }
+  function buildMixed(n, units, authShare) {
+    const weights = { TVM: 8, PPE: 12, DEBT: 9, EQ: 16 }, tot = units.reduce((s, u) => s + weights[u], 0);
+    const per = {}; units.forEach(u => per[u] = Math.max(1, Math.round(n * weights[u] / tot)));
+    let diff = n - units.reduce((s, u) => s + per[u], 0); while (diff !== 0) { const u = units[Math.floor(Math.random() * units.length)]; if (diff > 0) { per[u]++; diff--; } else if (per[u] > 1) { per[u]--; diff++; } }
+    const out = [], seen = new Set();
+    units.forEach(u => {
+      const auth = offPool(['PE', 'Q5', 'Q6', 'WS'], [u]).sort(() => Math.random() - 0.5), nA = Math.min(auth.length, Math.round(per[u] * authShare));
+      auth.forEach(q => { if (out.filter(x => x.unit === u && x.official).length < nA && !seen.has(q.dupe || q.id)) { seen.add(q.dupe || q.id); out.push(offQ(q)); } });
+      const gen = Object.keys(E.SKILLS).filter(s => E.SKILLS[s].unit === u);
+      for (let k = out.filter(x => x.unit === u).length; k < per[u]; k++) { const s = pickOne(gen), fill = Math.random() < 0.15 && E.SKILLS[s].gen; out.push(fill ? fillQ(s) : makeQ(s, Math.random() < 0.4 ? 3 : 2, true)); }
+    });
+    return out.sort(() => Math.random() - 0.5).sort((a, b) => (a.type === 'mc' ? 0 : 1) - (b.type === 'mc' ? 0 : 1));
+  }
+  function startExam(kind, label, qs, minutes) { S.examRun = { kind: label, key: kind, qs, ans: {}, flag: {}, start: Date.now(), cur: 0, done: false, lim: minutes * 60 * 1000 }; save(); runExam(); }
   ROUTES.exam = function () {
-    setCrumb('Timed Exam');
+    setCrumb('Timed Exams');
     if (S.examRun && !S.examRun.done) return runExam();
-    view.innerHTML = `<h1>Timed exam simulator</h1><p class="lead">Confirmed: <b>105 minutes</b>, closed book, non-programmable calculator, 180 points (190 available). <b>Estimated format:</b> 36 five-option multiple choice + 7 fill-in, unit mix PP&E 14 · Equity 11 · TVM 10 · Debt 8 — copied from the Exam 2 practice exam and the lecture/homework emphasis, because the Exam 3 practice exam isn't posted yet.</p>
-      <div class="grid g2"><div class="card"><h3 style="margin-top:0">Fresh simulated exam</h3><p class="small muted">43 new original questions every time, generated from the course's methods. Solutions hidden until you submit.</p><button class="btn" id="gen">Start 105-minute exam</button></div>
-      <div class="card"><h3 style="margin-top:0">Official practice exam (Carmen)</h3>${C.PE.length ? `<p class="small muted">The ${C.PE.length} questions posted by Prof. Smith — best used once as a realistic benchmark.</p><button class="btn sec" id="off">Start official practice exam</button>` : '<p class="small muted">Prof. Smith posts the Exam 3 practice exam about one week before the exam (~Dec 2). It will appear here once it is added to the app.</p>'}</div></div>
-      <div class="note">The timer keeps running if you leave this page; your answers are saved as you go. Use your own calculator, not the computer's, to practice realistically.</div>`;
-    $('#gen').onclick = () => { S.examRun = { kind: 'Simulated', qs: buildExam(), ans: {}, flag: {}, start: Date.now(), cur: 0, done: false }; save(); runExam(); };
-    const ob = $('#off'); if (ob) ob.onclick = () => { S.examRun = { kind: 'Official PE', qs: officialExam(), ans: {}, flag: {}, start: Date.now(), cur: 0, done: false }; save(); runExam(); };
+    const has = !!OFF, best = (k) => { const xs = S.exams.filter(x => x.key === k || x.kind === k); return xs.length ? ` · last ${Math.round(xs[xs.length - 1].pct * 100)}%` : ''; };
+    const wsSets = has ? [...new Set(OFF.WS.map(q => q.ws))] : [];
+    view.innerHTML = `<h1>Timed exams</h1><p class="lead">Exam 3: <b>105 minutes</b>, closed book, non-programmable calculator, 180 points (190 available). The Carmen practice exam shows the format: <b>40 multiple choice + 5 fill-in</b> (unit mix TVM 8 · PP&amp;E 12 · Debt 9 · Equity 16). Answers, hints and solutions stay hidden until you submit.</p>
+      <h2>Official Carmen questions <span class="pill">authentic</span></h2>
+      ${has ? `<div class="grid g3">
+        <div class="card"><h3 style="margin-top:0">Official practice exam</h3><p class="small muted">All 45 questions in the original order, wording and choices, graded with Prof. Smith's answer key. Unlimited retakes. 105-minute timer (the practice exam itself has no stated limit).${best('pe')}</p><button class="btn" data-x="pe">Start practice exam</button></div>
+        <div class="card"><h3 style="margin-top:0">Quiz 5 (TVM + PP&amp;E)</h3><p class="small muted">6 questions from the Quiz 5 solution. 15-minute pace timer (Carmen had no time limit; 6 questions × ~2.4 min).${best('q5')}</p><button class="btn sec" data-x="q5">Start Quiz 5</button></div>
+        <div class="card"><h3 style="margin-top:0">Quiz 6 (Debt + Equity)</h3><p class="small muted">6 questions from the Quiz 6 solution (posted Dec 3). 15-minute pace timer.${best('q6')}</p><button class="btn sec" data-x="q6">Start Quiz 6</button></div>
+        <div class="card"><h3 style="margin-top:0">Quizzes 5 + 6 combined</h3><p class="small muted">All 12 quiz questions, shuffled. 30 minutes.${best('q56')}</p><button class="btn sec" data-x="q56">Start combined quizzes</button></div>
+        <div class="card"><h3 style="margin-top:0">In-class worksheets</h3><p class="small muted">Your 6 uploaded worksheets (TVM, PP&amp;E, Equity) split into ${OFF.WS.length} gradeable parts. Answers solved independently with the course methods. 2.5 min per part.</p><div class="row"><select id="wsSel"><option value="all">All worksheets</option>${wsSets.map(w => `<option>${w}</option>`).join('')}</select><button class="btn sec" data-x="ws">Start</button></div></div>
+      </div>` : '<div class="card muted">Official questions are not bundled with this copy of the app (js/official.js is kept out of the public code repository).</div>'}
+      <h2>Generated exams <span class="pill">AI-generated, course methods</span></h2>
+      <div class="grid g2"><div class="card"><h3 style="margin-top:0">Mock Exam 3</h3><p class="small muted">45 brand-new questions in the practice exam's shape (40 MC + 5 fill-in) and unit mix, including worksheet-style multi-step problems. Every answer is computed by the solver and re-checked by an independent checker. 105 minutes.${best('mock')}</p><button class="btn" data-x="mock">Start 105-minute mock exam</button></div>
+      <div class="card"><h3 style="margin-top:0">Mixed comprehensive exam</h3><p class="small muted">Authentic Carmen/worksheet questions mixed with generated ones (each labeled), weighted like the practice exam. ~2.3 min per question.</p>
+        <div class="row"><label>Length <select id="mxN">${[15, 25, 45, 60].map(n => `<option ${n === 25 ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>Authentic share <select id="mxA"><option value="0.5">about half</option><option value="0.25">about a quarter</option><option value="0.8">mostly authentic</option><option value="0">none (all generated)</option></select></label></div>
+        <div class="row small">${UNIT_KEYS.map(u => `<label><input type="checkbox" class="mxU" value="${u}" checked> ${E.UNITS[u]}</label>`).join('')}</div><button class="btn sec" data-x="mixed" style="margin-top:8px">Start mixed exam</button></div></div>
+      <div class="note">The timer keeps running if you leave this page; answers save as you go. Practice with your own calculator. Fill-in answers: enter numbers only (a loss as a positive number when the question says so).</div>`;
+    view.querySelectorAll('[data-x]').forEach(b => b.onclick = () => {
+      const x = b.dataset.x;
+      if (x === 'mock') return startExam('mock', 'Mock Exam 3', buildExam(), 105);
+      if (x === 'pe') return startExam('pe', 'Official practice exam', OFF.PE.map(offQ), 105);
+      if (x === 'q5') return startExam('q5', 'Quiz 5', OFF.Q5.map(offQ), 15);
+      if (x === 'q6') return startExam('q6', 'Quiz 6', OFF.Q6.map(offQ), 15);
+      if (x === 'q56') return startExam('q56', 'Quizzes 5 + 6', OFF.Q5.concat(OFF.Q6).map(offQ).sort(() => Math.random() - 0.5), 30);
+      if (x === 'ws') { const w = $('#wsSel').value, qs = OFF.WS.filter(q => w === 'all' || q.ws === w).map(offQ); return startExam('ws', 'Worksheets' + (w === 'all' ? '' : ' ' + w), qs, Math.ceil(qs.length * 2.5)); }
+      const units = [...view.querySelectorAll('.mxU:checked')].map(c => c.value); if (!units.length) return;
+      const n = +$('#mxN').value; startExam('mixed', 'Mixed exam', buildMixed(n, units, +$('#mxA').value), Math.ceil(n * 2.33));
+    });
   };
   let timerInt = null;
+  const srcPill = (q) => q.official ? `<span class="pill auth">Authentic · ${esc(q.srcLabel || 'Carmen')}</span>` : '<span class="pill gen">Generated</span>';
   function runExam() {
-    const X = S.examRun, LIM = 105 * 60 * 1000;
+    const X = S.examRun, LIM = X.lim || 105 * 60 * 1000;
     const draw = () => {
       const q = X.qs[X.cur], left = Math.max(0, LIM - (Date.now() - X.start));
-      view.innerHTML = `<div class="row" style="justify-content:space-between"><h1>${X.kind} exam · Q${X.cur + 1}/${X.qs.length}</h1><div class="timer ${left < 600000 ? 'low' : ''}" id="tm"></div></div>
-        <div class="grid" style="grid-template-columns:minmax(0,1fr) 230px"><div><div class="card q"><div>${q.stem || ''}</div><div class="ask">${q.ask}</div>
+      view.innerHTML = `<div class="row" style="justify-content:space-between"><h1>${esc(X.kind)} · Q${X.cur + 1}/${X.qs.length}</h1><div class="timer ${left < 600000 ? 'low' : ''}" id="tm"></div></div>
+        <div class="grid" style="grid-template-columns:minmax(0,1fr) 230px"><div><div class="card q"><div class="small" style="margin-bottom:6px">${srcPill(q)}</div><div>${q.stem || ''}</div><div class="ask">${q.ask}</div>
         ${q.type === 'mc' ? `<div class="choices">${q.choices.map((c, i) => `<button class="choice ${X.ans[X.cur] === i ? 'sel' : ''}" data-i="${i}"><span class="k">${L[i]}</span><span>${c}</span></button>`).join('')}</div>` : `<div class="answer-in"><input id="ans" value="${X.ans[X.cur] !== undefined ? esc(X.ans[X.cur]) : ''}" placeholder="Enter a number" inputmode="decimal"></div>`}
         <div class="row" style="margin-top:14px"><button class="btn sec" id="prev" ${X.cur === 0 ? 'disabled' : ''}>← Prev</button><button class="btn sec" id="flg">${X.flag[X.cur] ? 'Unflag' : 'Flag'}</button><button class="btn" id="nxt">${X.cur === X.qs.length - 1 ? 'Review' : 'Next →'}</button>${FT.needs(q) ? FT.btn() : ''}</div></div></div>
-        <div><div class="card"><div class="small muted" style="margin-bottom:8px">${Object.keys(X.ans).length}/${X.qs.length} answered</div><div class="navgrid">${X.qs.map((_, i) => `<button data-go="${i}" class="${X.ans[i] !== undefined && X.ans[i] !== '' ? 'ans' : ''} ${i === X.cur ? 'cur' : ''} ${X.flag[i] ? 'flag' : ''}">${i + 1}</button>`).join('')}</div><button class="btn" id="sub" style="margin-top:12px;width:100%">Submit exam</button><button class="ghost" id="abandon" style="margin-top:8px;width:100%">Abandon (no score)</button></div></div></div>`;
+        <div><div class="card"><div class="small muted" style="margin-bottom:8px">${Object.keys(X.ans).filter(k => X.ans[k] !== '').length}/${X.qs.length} answered</div><div class="navgrid">${X.qs.map((_, i) => `<button data-go="${i}" class="${X.ans[i] !== undefined && X.ans[i] !== '' ? 'ans' : ''} ${i === X.cur ? 'cur' : ''} ${X.flag[i] ? 'flag' : ''}">${i + 1}</button>`).join('')}</div><button class="btn" id="sub" style="margin-top:12px;width:100%">Submit exam</button><button class="ghost" id="abandon" style="margin-top:8px;width:100%">Abandon (no score)</button></div></div></div>`;
       view.querySelectorAll('.choice').forEach(b => b.onclick = () => { X.ans[X.cur] = +b.dataset.i; save(); draw(); });
       const ai = $('#ans'); if (ai) { ai.oninput = () => { X.ans[X.cur] = ai.value; save(); }; ai.onkeydown = (e) => { if (e.key === 'Enter') $('#nxt').click(); }; ai.focus(); }
       $('#prev').onclick = () => { X.cur--; save(); draw(); }; $('#nxt').onclick = () => { if (X.cur < X.qs.length - 1) { X.cur++; save(); draw(); } else { const un = X.qs.length - Object.keys(X.ans).filter(k => X.ans[k] !== '').length; ask(un ? `${un} unanswered. Submit anyway?` : 'Submit the exam?', submit); } };
@@ -436,26 +482,30 @@
     const tick = () => { const left = Math.max(0, LIM - (Date.now() - X.start)), el = $('#tm'); if (el) { el.textContent = Math.floor(left / 60000) + ':' + String(Math.floor(left / 1000) % 60).padStart(2, '0'); el.classList.toggle('low', left < 600000); } if (left <= 0) { clearInterval(timerInt); submit(true); } };
     const submit = (auto) => {
       clearInterval(timerInt); const byUnit = {}, byType = { mc: [0, 0], num: [0, 0] }; let right = 0;
-      X.qs.forEach((q, i) => { const resp = X.ans[i], has = resp !== undefined && resp !== ''; const g = has ? grade(q, resp) : { ok: false, tag: 'other', shown: '(blank)' }; X.qs[i].res = g; if (!q.official) record(q, g, { mode: 'exam' }); else if (!g.ok) S.mistakes.push({ t: Date.now(), skill: q.skill, unit: q.unit, tag: 'other', ask: stripTags(q.ask).slice(0, 160), yours: g.shown, right: q.type === 'mc' ? stripTags(q.choices[q.correct]) : E.fmtVal(q.answer, 'money'), level: 2, mode: 'official' }); byUnit[q.unit] = byUnit[q.unit] || [0, 0]; byUnit[q.unit][1]++; byType[q.type][1]++; if (g.ok) { right++; byUnit[q.unit][0]++; byType[q.type][0]++; } });
+      X.qs.forEach((q, i) => { const resp = X.ans[i], has = resp !== undefined && resp !== ''; const g = has ? grade(q, resp) : { ok: false, tag: 'other', shown: '(blank)' }; X.qs[i].res = g; record(q, g, { mode: q.official ? 'official' : 'exam' }); byUnit[q.unit] = byUnit[q.unit] || [0, 0]; byUnit[q.unit][1]++; byType[q.type][1]++; if (g.ok) { right++; byUnit[q.unit][0]++; byType[q.type][0]++; } });
       X.done = true; X.secs = Math.round(Math.min(LIM, Date.now() - X.start) / 1000);
-      S.exams.push({ t: Date.now(), kind: X.kind, right, total: X.qs.length, pct: right / X.qs.length, byUnit, byType, secs: X.secs, auto: !!auto }); save(); reviewExam();
+      S.exams.push({ t: Date.now(), kind: X.kind, key: X.key, right, total: X.qs.length, pct: right / X.qs.length, byUnit, byType, secs: X.secs, lim: LIM, auto: !!auto }); save(); reviewExam();
     };
     if (X.done) return reviewExam();
     draw(); clearInterval(timerInt); timerInt = setInterval(tick, 1000); tick();
   }
   function reviewExam() {
-    const X = S.examRun, last = S.exams[S.exams.length - 1], prev = S.exams.filter(x => x.kind === X.kind).slice(-2, -1)[0];
+    const X = S.examRun, last = S.exams[S.exams.length - 1], prev = S.exams.filter(x => x.kind === X.kind).slice(-2, -1)[0], LIM = X.lim || 105 * 60 * 1000;
     const tags = {}; X.qs.forEach(q => { if (q.res && !q.res.ok && q.res.tag && q.res.tag !== 'other') tags[q.res.tag] = (tags[q.res.tag] || 0) + 1; });
     const careless = X.qs.filter(q => q.res && !q.res.ok && q.res.tag === 'arithmetic').length, blank = X.qs.filter(q => q.res && q.res.shown === '(blank)').length;
+    const wrongSk = {}; X.qs.forEach(q => { if (q.res && !q.res.ok && E.SKILLS[q.skill]) wrongSk[q.skill] = (wrongSk[q.skill] || 0) + 1; });
+    const nMC = last.byType.mc[1], nNum = last.byType.num[1], pts = nMC === 40 && nNum === 5 ? ` · estimated ${last.byType.mc[0] * 4 + last.byType.num[0] * 6}/190 points if MC = 4 and fill-in = 6 (Prof. Smith hasn't published the split)` : '';
     setCrumb('Exam results');
-    view.innerHTML = `<h1>${X.kind} exam — ${last.right}/${last.total} (${Math.round(last.pct * 100)}%)</h1><p class="lead">Time used: ${Math.round(X.secs / 60)} of 105 min${last.auto ? ' (time expired — auto-submitted)' : ''}${prev ? ` · previous ${X.kind.toLowerCase()} attempt: ${Math.round(prev.pct * 100)}%` : ''}.</p>
+    view.innerHTML = `<h1>${esc(X.kind)} — ${last.right}/${last.total} (${Math.round(last.pct * 100)}%)</h1><p class="lead">Time used: ${Math.round(X.secs / 60)} of ${Math.round(LIM / 60000)} min${last.auto ? ' (time expired — auto-submitted)' : ''}${prev ? ` · previous attempt: ${Math.round(prev.pct * 100)}%` : ''}${pts}.</p>
       <div class="grid g4">${E.UNIT_ORDER.map(u => `<div class="card"><div class="small muted">${E.UNITS[u]}</div><div class="stat">${last.byUnit[u] ? last.byUnit[u][0] + '/' + last.byUnit[u][1] : '—'}</div>${bar(last.byUnit[u] ? last.byUnit[u][0] / last.byUnit[u][1] : 0)}</div>`).join('')}</div>
       <div class="grid g3"><div class="card"><div class="small muted">Multiple choice</div><div class="stat">${last.byType.mc[0]}/${last.byType.mc[1]}</div></div><div class="card"><div class="small muted">Fill-in (calculation)</div><div class="stat">${last.byType.num[0]}/${last.byType.num[1]}</div></div><div class="card"><div class="small muted">Careless (arithmetic) / blank</div><div class="stat">${careless} / ${blank}</div></div></div>
+      ${Object.keys(wrongSk).length ? `<div class="card"><b>Recommended targeted practice</b><ul>${Object.entries(wrongSk).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<li><a href="#/practice/${s}">${esc(E.SKILLS[s].name)}</a> — missed ${n}</li>`).join('')}</ul></div>` : ''}
       ${Object.keys(tags).length ? `<div class="card"><b>Mistake patterns this exam</b><ul>${Object.entries(tags).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<li>${esc(E.MISTAKES[t].label)} ×${n} — ${esc(E.MISTAKES[t].fix)}</li>`).join('')}</ul><p class="small muted">These are now in your mistake notebook and raise those skills' priority in the Mastery Lab.</p></div>` : ''}
-      <div class="row noprint" style="margin-bottom:12px"><a class="btn" href="#/lab">Drill my weakest skills</a><button class="btn sec" id="newx">New exam</button></div>
-      <h2>Question review</h2>${X.qs.map((q, i) => `<div class="card q"><div class="row small"><b>Q${i + 1}</b>${unitPill(q.unit)}<span class="status ${q.res.ok ? 'st-strong' : 'st-crit'}">${q.res.ok ? 'Correct' : 'Incorrect'}</span>${q.official ? '' : `<span class="muted">${esc(E.SKILLS[q.skill].name)}</span>`}</div><div style="margin-top:8px">${q.stem || ''}</div><div class="ask">${q.ask}</div>
-        <p class="small">Your answer: <b>${esc(stripTags(q.res.shown))}</b> · Correct: <b>${q.type === 'mc' ? L[q.correct] + '. ' + q.choices[q.correct] : E.fmtVal(q.answer, q.fmt)}</b>${!q.res.ok && q.res.tag && q.res.tag !== 'other' ? ` · <i>${esc(E.MISTAKES[q.res.tag].label)}</i>` : ''}</p><details><summary class="small">Solution</summary><div class="sol"><ol>${q.solution.map(s => `<li>${s}</li>`).join('')}</ol></div></details></div>`).join('')}`;
+      <div class="row noprint" style="margin-bottom:12px"><a class="btn" href="#/lab">Drill my weakest skills</a><button class="btn sec" id="newx">Back to exams</button><label class="small"><input type="checkbox" id="onlyWrong"> show only missed questions</label></div>
+      <h2>Question review</h2><div id="rv">${X.qs.map((q, i) => `<div class="card q ${q.res.ok ? 'rv-ok' : 'rv-bad'}"><div class="row small"><b>Q${i + 1}</b>${unitPill(q.unit)}${srcPill(q)}<span class="status ${q.res.ok ? 'st-strong' : 'st-crit'}">${q.res.ok ? 'Correct' : 'Incorrect'}</span>${E.SKILLS[q.skill] ? `<span class="muted">${esc(E.SKILLS[q.skill].name)}</span>` : ''}</div><div style="margin-top:8px">${q.stem || ''}</div><div class="ask">${q.ask}</div>
+        <p class="small">Your answer: <b>${esc(stripTags(q.res.shown))}</b> · Correct: <b>${q.type === 'mc' ? L[q.correct] + '. ' + q.choices[q.correct] : E.fmtVal(q.answer, q.fmt)}</b></p>${!q.res.ok && E.mistakeHTML(q.res) ? `<p class="small">${E.mistakeHTML(q.res)}</p>` : ''}<details ${q.res.ok ? '' : 'open'}><summary class="small">Step-by-step solution${q.official ? ' (course method)' : ''}</summary><div class="sol"><ol>${q.solution.map(s => `<li>${s}</li>`).join('')}</ol></div></details>${!q.res.ok && E.SKILLS[q.skill] ? `<a class="btn sm sec" href="#/practice/${q.skill}">Practice this skill</a>` : ''}</div>`).join('')}</div>`;
     $('#newx').onclick = () => { S.examRun = null; save(); ROUTES.exam(); };
+    $('#onlyWrong').onchange = (e) => view.querySelectorAll('.rv-ok').forEach(c => c.style.display = e.target.checked ? 'none' : '');
   }
 
   // ---- Mistake notebook ----
@@ -471,12 +521,33 @@
   ROUTES.sources = function () {
     setCrumb('Sources');
     const U = (u, v, n, h) => `<tr><td>${unitPill(u)}</td><td>${v}</td><td>${n}</td><td>${h}</td></tr>`;
-    view.innerHTML = `<h1>Sources reviewed</h1><p class="lead">Everything here comes from Carmen course 209795 (AU26 ACCTMIS 2200-2583, Prof. Marc H. Smith), read on Nov 3, 2026. Full inventory with file paths: <code>sources/inventory.md</code>; objectives in <code>research/objectives.md</code>.</p>
+    view.innerHTML = `<h1>Sources reviewed</h1><p class="lead">Everything here comes from Carmen course 209795 (AU26 ACCTMIS 2200-2583, Prof. Marc H. Smith): first read Nov 3, 2026, fully rescanned Dec 3, 2026, plus the in-class worksheets you uploaded.</p>
       <div class="card"><table><thead><tr><th>Unit</th><th>Lecture videos (captions read)</th><th>Slides & lecture problems</th><th>Homework</th></tr></thead><tbody>${U('TVM', '5 modules · 60 min', 'Slides M1–5; Examples 1–7; factor tables', '11 problems + solutions')}${U('PPE', '11 modules · 115 min', 'Slides M1–11; Examples 1–7', '11 problems + solutions')}${U('DEBT', '5 modules · 55 min', 'Slides M1–5; Examples 1–3', '7 problems + solutions')}${U('EQ', '8 modules · 79 min', 'Slides M1–8; Examples 1–5', '9 problems + solutions')}</tbody></table>
-      <p class="small">Not yet available: Exam 3 practice exam (~Dec 2), Quiz 5/6 solutions, room assignments. Not in the course materials (so not drilled): bonds, stock dividends, stock splits.</p></div>
-      <div class="card"><b>Confirmed vs estimated</b><ul><li>Confirmed: Mon Dec 7, 7:15–9:00 pm; 105 minutes; closed book; no formula sheets; non-programmable calculator; 190 points available on a 180-point exam; not cumulative; use the posted factor tables.</li><li>Estimated: ~36 MC (A–E) + ~7 fill-in, and the unit mix (TVM ~23%, PP&E ~33%, Debt ~19%, Equity ~25%).</li></ul></div>
-      <div class="card"><b>Quirks in official materials (so they don't throw you)</b><ul class="small"><li>A few printed factors differ slightly from the formula (e.g. FVA 8%/7 = 8.925, FVA 5%/18 = 28.150) — always use the printed value; the course examples do.</li><li>TVM homework #3 key shows "$100,000 ÷ 3.790" — it means 214,135 ÷ 3.790 = 56,500.</li><li>PP&E homework #4b shows "440,000" for 40,000. Equity homework #4 dates the second reissue 7/29 (it's Oct 12). Equity homework #6 ROE prints 25.94% (exactly 25.93%).</li><li>Lease slide labels the last row 12/31/31 (it's 12/31/32).</li></ul></div>
-      <div class="card"><b>Engine accuracy check</b><p class="small">The solvers reproduce all 22 lecture problems and 38 homework answers (<code>node tests/verify.js</code>), and every generator is re-checked by an independent checker on 2,000 random versions per skill per level (<code>node tests/checkers.test.js</code>). See the README for current test totals.</p></div>`;
+      <p class="small"><b>Added since the first build:</b> Exam 3 practice exam + answer key (posted Nov 28), Quiz 5 solution, Quiz 6 solution (posted Dec 3), room assignments, and 6 in-class worksheets (TVM, PP&amp;E, Equity; no Debt worksheet was handed out). Not in any course file (so not drilled): bonds, stock dividends, stock splits.</p></div>
+      <div class="card"><b>Confirmed vs estimated</b><ul><li>Confirmed: Mon Dec 7, 7:15–9:00 pm; 105 minutes; closed book; no formula sheets; non-programmable calculator; 190 points available on a 180-point exam; not cumulative; use the posted factor tables.</li><li>Format from the practice exam: 40 multiple choice + 5 fill-in; unit mix TVM 8 · PP&amp;E 12 · Debt 9 · Equity 16. The real exam's exact mix and point values are not posted (the dashboard estimate assumes 4 points per MC and 6 per fill-in).</li></ul></div>
+      <div class="card"><b>Quirks in official materials (so they don't throw you)</b><ul class="small"><li>A few printed factors differ slightly from the formula (e.g. FVA 8%/7 = 8.925, FVA 5%/18 = 28.150) — always use the printed value; the course examples do.</li><li>The worksheet tables add 4% and 7% columns and 40 periods, with a few printed cells off from the formula (7%: PVA 5 = 4.200, FVA 3 = 3.200, FVA 8 = 10.250; 4%: PVA 12 = 9.400). Worksheet answers use those printed cells.</li><li>Practice exam: Q41 says "20231" (means 2031); the Q44 key text shows 11,957.85 while the table method gives 11,959.87; Q2 choice E prints "$21,00"; Q13 has four choices.</li><li>TVM homework #3 key shows "$100,000 ÷ 3.790" — it means 214,135 ÷ 3.790 = 56,500.</li><li>PP&E homework #4b shows "440,000" for 40,000. Equity homework #4 dates the second reissue 7/29 (it's Oct 12). Equity homework #6 ROE prints 25.94% (exactly 25.93%).</li><li>Lease slide labels the last row 12/31/31 (it's 12/31/32).</li><li>Rounding: Quiz 6 uses whole dollars; practice exam Q42–45 use cents.</li></ul></div>
+      <div class="card"><b>Engine accuracy check</b><p class="small">The solvers reproduce all 22 lecture problems and 38 homework answers (<code>node tests/verify.js</code>), and every generator, including the four worksheet-style ones, is re-checked by an independent checker on random versions per skill per level (<code>node tests/checkers.test.js</code>). See <a href="#/priorities">Priorities &amp; coverage</a> for where each skill appears in the official material.</p></div>`;
+  };
+
+  // ---------- priorities + coverage matrix ----------
+  const PRIO = [['crit', 'Critical', 'On the practice exam or a quiz more than once, and in lectures and homework.'], ['high', 'High', 'On the practice exam, a quiz or the worksheets, or a method the exam needs inside multi-step problems.'], ['std', 'Standard', 'Taught in lectures and homework; light or no direct appearance on the practice exam or quizzes.'], ['sup', 'Supplemental', 'Background that helps you read questions; rarely asked by itself.'], ['exc', 'Excluded', 'Not in any Exam 3 course file. Do not study.']];
+  const SKILL_PRIO = { tvm_annuity: ['crit', 'Ordinary vs due with the posted factors; due = ordinary × (1 + i)'], tvm_multi: ['crit', 'Practice exam Q40, Quiz 5, 8 worksheet parts'], tvm_lump: ['crit', 'Practice exam ×2; every multi-step problem uses it'], tvm_compare: ['high', 'Quiz 5 and worksheet vendor choice'], tvm_payment: ['high', 'Practice exam; deposits and loan payments'], tvm_solve: ['std', 'Practice exam ×1'], tvm_concepts: ['std', 'Table rules (M1 [11:00]) and compounding direction'],
+    ppe_methods: ['crit', 'Practice exam ×4, 10 worksheet parts; DDB floor (M6)'], ppe_multi: ['crit', 'Practice exam, Quiz 5, worksheet chains'], ppe_disposal: ['crit', 'Practice exam ×2, Quiz 5, worksheets'], ppe_change: ['crit', 'Quiz 5, worksheets, homework #7–9'], ppe_concepts: ['high', 'Practice exam ×4 concept questions'], ppe_lumpsum: ['high', 'Practice exam, 3 worksheet parts'], ppe_capitalize: ['std', 'Lectures M1–2 and homework'],
+    debt_lease_multi: ['crit', 'Practice exam Q42–45, Quiz 6 ×3'], debt_lease: ['crit', 'Same lease method, single steps'], debt_amort: ['high', 'Practice exam; mortgage tables'], debt_ratios: ['high', 'Practice exam ×2'], debt_concepts: ['high', 'Practice exam ×2; cash-flow classification'],
+    eq_treasury: ['crit', 'Practice exam ×4; reissue above/below cost'], eq_year: ['crit', 'Quiz 6 ×3, 16 worksheet parts'], eq_dividends: ['crit', 'Practice exam ×3 incl. dividends in arrears'], eq_concepts: ['high', 'Practice exam ×5'], eq_issue: ['high', 'Practice exam ×2'], eq_ratios: ['high', 'Practice exam ×2'], eq_se: ['std', 'Homework; balance-sheet completion in worksheets'] };
+  ROUTES.priorities = function () {
+    setCrumb('Priorities & coverage');
+    const off = window.OFFICIAL, cnt = {};
+    if (off) ['PE', 'Q5', 'Q6', 'WS'].forEach(k => off[k].forEach(q => { (cnt[q.skill] = cnt[q.skill] || {})[k] = ((cnt[q.skill] || {})[k] || 0) + 1; }));
+    const tier = t => `<span class="pill prio-${t}">${PRIO.find(p => p[0] === t)[1]}</span>`;
+    const guideFor = s => { for (const u of E.UNIT_ORDER) { const i = C.GUIDE[u].sections.findIndex(x => (x.skills || []).indexOf(s) >= 0); if (i >= 0) return true; } return false; };
+    const cards = u => C.CARDS.filter(c => c.u === u).length;
+    const rows = Object.keys(E.SKILLS).sort((a, b) => E.UNIT_ORDER.indexOf(E.SKILLS[a].unit) - E.UNIT_ORDER.indexOf(E.SKILLS[b].unit) || PRIO.findIndex(p => p[0] === (SKILL_PRIO[a] || ['std'])[0]) - PRIO.findIndex(p => p[0] === (SKILL_PRIO[b] || ['std'])[0])).map(s => { const k = SKILL_PRIO[s] || ['std', ''], c = cnt[s] || {}, x = skillStats(s); return `<tr><td>${unitPill(E.SKILLS[s].unit)}</td><td><a href="#/practice/${s}">${esc(E.SKILLS[s].name)}</a><div class="small muted">${esc(k[1])}</div></td><td>${tier(k[0])}</td>${off ? ['PE', 'Q5', 'Q6', 'WS'].map(z => `<td>${c[z] || '·'}</td>`).join('') : ''}<td>${guideFor(s) ? '✓' : '·'}</td><td>L1–3</td><td>${stTag(x.st)}</td></tr>`; }).join('');
+    view.innerHTML = `<h1>Priorities &amp; coverage</h1><p class="lead">Where to spend your remaining time, based on what the practice exam, quizzes and worksheets actually test. Counts are question parts in each official source.</p>
+      <div class="card"><table><tbody>${PRIO.map(p => `<tr><td>${tier(p[0])}</td><td class="small">${p[2]}</td></tr>`).join('')}</tbody></table></div>
+      <div class="card" style="overflow-x:auto"><table><thead><tr><th>Unit</th><th>Skill and evidence</th><th>Priority</th>${off ? '<th>Practice exam</th><th>Quiz 5</th><th>Quiz 6</th><th>Worksheets</th>' : ''}<th>Guide</th><th>Generator</th><th>Your status</th></tr></thead><tbody>${rows}</tbody></table>${off ? '' : '<p class="small muted">Official-source counts need js/official.js, which is not in the public code copy.</p>'}</div>
+      <div class="grid g2"><div class="card"><b>Excluded ${tier('exc')}</b><ul class="small"><li>Bonds (issue, premium/discount amortization): not in any of the 86 course files.</li><li>Stock dividends and stock splits: not in the Equity slides, videos, homework, quizzes or practice exam.</li></ul></div>
+      <div class="card"><b>Scope checks</b><ul class="small"><li><b>Dividends in arrears: in scope.</b> Objective E3-EQ-OBJ10, Equity slides and video M6, homework #2 and #7, and three practice exam questions on cumulative preferred.</li><li>Worksheet-only methods (DDB rate = 2 ÷ remaining life after a revision; switch to straight-line) are High-to-Critical because the worksheets are built on them, but no slide states them.</li><li>Flashcards per unit: ${E.UNIT_ORDER.map(u => `${E.UNITS[u]} ${cards(u)}`).join(' · ')}.</li></ul></div></div>`;
   };
 
   // ---------- spell out abbreviations in displayed text (Diego's request) ----------
@@ -489,14 +560,14 @@
   ['#crumb', '#nav'].forEach(sel => new MutationObserver(() => expandNode($(sel))).observe($(sel), { childList: true, subtree: true }));
 
   // ---------- nav / router ----------
-  const NAV = [['Study', [['', '◎', 'Dashboard'], ['watch', '▶', 'Watch'], ['guide', '❏', 'Study Guide'], ['formulas', 'ƒ', 'Formula Sheet'], ['flashcards', '▤', 'Flashcards']]], ['Practice', [['diagnostic', '◇', 'Diagnostic'], ['lab', '✦', 'Mastery Lab'], ['practice', '✎', 'Practice Problems'], ['mixed', '⤨', 'Mixed Practice'], ['teach', '❝', 'Teach It Back'], ['exam', '⏱', 'Timed Exams'], ['journal', '⊞', 'Journal Entries & Accounts']]], ['Review', [['report', '▲', 'Weakness Report'], ['mistakes', '✕', 'Mistake Notebook'], ['sources', 'ⓘ', 'Sources']]]];
+  const NAV = [['Study', [['', '◎', 'Dashboard'], ['watch', '▶', 'Watch'], ['guide', '❏', 'Study Guide'], ['formulas', 'ƒ', 'Formula Sheet'], ['flashcards', '▤', 'Flashcards']]], ['Practice', [['diagnostic', '◇', 'Diagnostic'], ['lab', '✦', 'Mastery Lab'], ['practice', '✎', 'Practice Problems'], ['mixed', '⤨', 'Mixed Practice'], ['teach', '❝', 'Teach It Back'], ['exam', '⏱', 'Timed Exams'], ['journal', '⊞', 'Journal Entries & Accounts']]], ['Review', [['report', '▲', 'Weakness Report'], ['mistakes', '✕', 'Mistake Notebook'], ['priorities', '★', 'Priorities & Coverage'], ['sources', 'ⓘ', 'Sources']]]];
   function renderNav(cur) { $('#nav').innerHTML = NAV.map(([g, items]) => `<div class="grp">${g}</div>` + items.map(([r, i, t]) => `<a href="#/${r}" class="${cur === r ? 'on' : ''}"><span class="ico">${i}</span>${t}</a>`).join('')).join(''); }
   function route() {
     const parts = (location.hash.replace(/^#\/?/, '') || '').split('/'), r = parts[0] || '';
     renderNav(r); $('#side').classList.remove('open'); if (r !== 'exam') clearInterval(timerInt);
     (ROUTES[r] || dashboard)(parts[1]); window.scrollTo(0, 0);
   }
-  function countdown() { const ms = EXAM_AT - Date.now(); $('#countdown').innerHTML = ms > 0 ? `Exam 3 in <b>${Math.floor(ms / 86400e3)}d ${Math.floor(ms / 3600e3) % 24}h ${Math.floor(ms / 60000) % 60}m</b> · room posted ~Nov 30` : 'Exam 3: Mon Dec 7, 7:15 pm'; }
+  function countdown() { const ms = EXAM_AT - Date.now(); $('#countdown').innerHTML = ms > 0 ? `Exam 3 in <b>${Math.floor(ms / 86400e3)}d ${Math.floor(ms / 3600e3) % 24}h ${Math.floor(ms / 60000) % 60}m</b> · check your room on Carmen` : 'Exam 3: Mon Dec 7, 7:15 pm'; }
   window.addEventListener('hashchange', route);
   $('#menuBtn').onclick = () => $('#side').classList.toggle('open');
   $('#exportBtn').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); a.download = 'exam3-progress-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json'; a.click(); };

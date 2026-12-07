@@ -6,6 +6,7 @@
 // sane values, and that the written solution states the same answer.
 const fs = require('fs'), path = require('path');
 require('../app/js/engine.js');
+require('../app/js/engine-plus.js');
 const E = globalThis.ENGINE;
 const N = +(process.env.N || 2000);
 let pass = 0, fail = 0; const fails = {};
@@ -97,6 +98,47 @@ const C = {
     return { pref, out: d.ciss - d.tsh, tcost: ts / d.tsh, avgc: (cs + picC) / d.ciss, picp: picP, total: pref + cs + picP + picC + endRE - ts, cdiv: d.divs - d.ppar * d.prate / 100 * d.psh }[d.ask];
   },
   eq_ratios: (d) => { const eps = (d.ni - d.pd) / d.out; return { roe: c2(100 * d.ni * 2 / (d.beg + d.end)), roe_ni: c2(100 * d.ni * 2 / (d.beg + d.end)), eps: c2(eps), eps_ni: c2(eps), pe: c2(d.price / eps) }[d.ask]; },
+};
+
+// ---- checkers for the worksheet-style generators (js/engine-plus.js), written independently ----
+const due = (i, d) => d ? (100 + i) / 100 : 1;
+C.tvm_multi = (d) => {
+  if (d.kind === 'unequal') return r0(d.pmt * tf('PVA', d.i, d.m)) + r0(d.A * tf('PV', d.i, d.m + 1)) + r0(d.B * tf('PV', d.i, d.m + 2));
+  if (d.kind === 'pvmix') return d.down + r0(d.pmt * tf('PVA', d.i, d.na) * due(d.i, d.due)) + d.lumps.reduce((s, [a, n]) => s + r0(a * tf('PV', d.i, n)), 0);
+  if (d.kind === 'deposit') { const fvD = r0(d.D0 * tf('FV', d.i, d.n)); return r0((d.T - fvD) / (tf('FVA', d.i, d.n) * due(d.i, d.due))); }
+  if (d.kind === 'fund') return r0(r0(d.W * tf('PVA', d.i, d.m)) / tf('FVA', d.i, d.cN));
+  if (d.kind === 'gap') return r0(r0(d.D1 * tf('FVA', d.i1, d.a) * (100 + d.i1) / 100) * tf('FV', d.i2, d.T * d.k2)) + r0(d.P * tf('FVA', d.i2, d.nb) * (100 + d.i2) / 100);
+  const pv = [d.down1 + r0(d.pmt1 * tf('PVA', d.i, d.n1)) + d.fee1, r0(d.pmt2 * tf('PVA', d.ih, 2 * d.y2) * (100 + d.ih) / 100), d.cash3 + r0(d.M * tf('PVA', d.i, d.m)) + r0(d.M2 * tf('PV', d.i, d.life - 1)) + r0(d.M3 * tf('PV', d.i, d.life))];
+  return d.ask === 'which' ? pv.indexOf(Math.min(...pv)) : d.ask === 'pv2' ? pv[1] : pv[2];
+};
+C.ppe_multi = (d) => {
+  if (d.kind === 'backsolve') {
+    const cost = d.uop ? d.dep * d.totalMiles / d.miles + d.res : d.dep * 12 / d.mo * d.life + d.res, total = d.mvTruck * d.P / cost;
+    return d.ask === 'unknown' ? Math.round(total - d.mvTruck - d.others[0] - d.others[1]) : Math.round(d.others[d.kOther] / total * d.P);
+  }
+  const run = (meth, bv, res, life, n) => { const deps = []; const base = bv - res, digits = life * (life + 1) / 2; for (let j = 0; j < n; j++) { let x = meth === 'SL' ? c2(base / life) : meth === 'SYD' ? c2(base * (life - j) / digits) : c2(bv * 2 / life); if (meth === 'DDB' && bv - x < res) x = c2(bv - res); bv = c2(bv - x); deps.push(x); } return { bv, deps }; };
+  const a = run(d.m0, d.cost, d.res0, d.L0, d.u), b = run(d.m0, c2(a.bv + d.capB), d.res1, d.L1 - d.u, d.v);
+  if (!d.L2) return d.ask === 'bv' ? b.bv : b.deps[0];
+  const rem = d.L2 - d.u - d.v, start = c2(b.bv + d.capC), cc = run('SL', start, d.res2, rem, d.w), part = c2(c2((start - d.res2) / rem) * d.mo / 12), bvSale = c2(cc.bv - part);
+  return d.ask === 'gl' ? c2(d.cash - bvSale) : d.ask === 'saleBV' ? bvSale : part;
+};
+C.eq_year = (d) => {
+  if (d.kind === 'reverse') { if (d.ask === 'price') return d.pNew; let pt = d.pict0, re = d.re0; d.n.forEach((n, j) => { const diff = n * (d.p[j] - d.cost); if (diff >= 0) pt += diff; else { const take = Math.min(-diff, pt); pt -= take; re -= -diff - take; } }); return d.ask === 'pict' ? pt : re + d.NI - d.DV; }
+  const L = { ps: d.S0.ps, picp: d.S0.picp, cs: d.S0.cs, picc: d.S0.picc, ts: d.S0.ts, tsh: d.S0.tsh, pict: d.S0.pict, re: d.S0.re, psh: d.S0.psh, cis: d.S0.cis }; let cd = null, pd = 0;
+  d.specs.forEach(x => {
+    if (x.t === 'P') { L.psh += x.n; L.ps += x.n * d.pp; L.picp += x.n * (x.p - d.pp); }
+    else if (x.t === 'C') { L.cis += x.n; L.cs += x.n * d.cp; L.picc += x.n * (x.p - d.cp); }
+    else if (x.t === 'buy') { L.tsh += x.n; L.ts += x.n * d.cost; }
+    else if (x.t === 're') { L.tsh -= x.n; L.ts -= x.n * d.cost; let g = x.n * (x.p - d.cost); if (g >= 0) L.pict += g; else { g = -g; const t = Math.min(g, L.pict); L.pict -= t; L.re -= g - t; } }
+    else { pd = L.psh * d.pp * d.pr / 100; cd = c2((L.cis - L.tsh) * x.dps); L.re -= pd + cd; }
+  });
+  L.re += d.NI;
+  return { pict: L.pict, ts: L.ts, out: L.cis - L.tsh, re: L.re, cdiv: cd, divtot: cd + pd, total: L.ps + L.picp + L.cs + L.picc - L.ts + L.pict + L.re, picc: L.picc }[d.ask];
+};
+C.debt_lease_multi = (d) => {
+  const R2 = d.cents ? c2 : r0, pv = R2(d.pmt * tf('PVA', d.rate, d.n)), life = d.transfer ? d.econ : d.n; let bal = pv, bv = pv; const ints = [], prins = [], bals = [], am = [];
+  for (let k = 0; k < d.n; k++) { const it = R2(bal * d.rate / 100), pr = R2(d.pmt - it); bal = R2(bal - pr); ints.push(it); prins.push(pr); bals.push(bal); const a = d.m === 'SL' ? R2(pv / life) : R2(bv * 2 / life); bv = R2(bv - a); am.push(a); }
+  const k = d.k - 1; return { bal: bals[k], amort: am[k], int: ints[k], cur: prins[k + 1], fin: prins[k], exp: R2(ints[k] + am[k]) }[d.ask];
 };
 // rearranged debt-ratio asks (ni/tl) are checked from the stem's numbers
 const parseMoney = (s) => +s.replace(/[$,]/g, '');

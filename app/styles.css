@@ -44,6 +44,9 @@ p.lead { color: var(--muted); margin: 0 0 18px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .pill { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--soft); color: var(--muted); }
 .pill.TVM { background: #e8effa; color: #2459a8; } .pill.PPE { background: #e5f4ec; color: #1f7a4d; } .pill.DEBT { background: #fdf1df; color: #a15c00; } .pill.EQ { background: #f1e8fa; color: #6b3fa0; }
+.pill.auth { background: #fff4d6; color: #8a5a00; } .pill.gen { background: #eceff3; color: #4b5563; }
+@media (prefers-color-scheme: dark) { .pill.auth { background: #3a2f12; color: #f5c451; } .pill.gen { background: #23272e; color: #9aa4b2; } }
+.prio-crit { color: #b42318; font-weight: 700; } .prio-high { color: #b54708; font-weight: 700; } .prio-std { color: #1f7a4d; font-weight: 600; } .prio-sup { color: #6b7280; font-weight: 600; } .prio-exc { color: #6b7280; text-decoration: line-through; }
 @media (prefers-color-scheme: dark) { .pill.TVM { background: #1b2638; color: #7aa7f0; } .pill.PPE { background: #17322a; color: #4cc38a; } .pill.DEBT { background: #3a2c15; color: #f0a63c; } .pill.EQ { background: #2a1f38; color: #b58ef0; } }
 .status { font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 6px; }
 .st-na { background: var(--soft); color: var(--muted); } .st-crit { background: var(--bad-soft); color: var(--bad); } .st-imp { background: var(--warn-soft); color: var(--warn); } .st-dev { background: var(--info-soft); color: var(--info); } .st-strong { background: var(--good-soft); color: var(--good); } .st-mast { background: var(--good); color: #fff; }

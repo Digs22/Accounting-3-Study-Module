@@ -8,9 +8,9 @@
   const D = root.FACTOR_DATA;
   const TABS = [['FV', 'FV of $1'], ['PV', 'PV of $1'], ['FVA', 'FV ordinary annuity'], ['PVA', 'PV ordinary annuity']];
   // skills and entries whose questions can't be answered without a factor (the stem gives rate and periods, not a factor-free amount)
-  const SKILLS = ['tvm_lump', 'tvm_solve', 'tvm_annuity', 'tvm_payment', 'tvm_compare', 'debt_lease'];
+  const SKILLS = ['tvm_lump', 'tvm_solve', 'tvm_annuity', 'tvm_payment', 'tvm_compare', 'debt_lease', 'tvm_multi', 'debt_lease_multi'];
   const ENTRIES = ['lease_start'];
-  const needs = (q) => !!q && (SKILLS.indexOf(q.skill) >= 0 || ENTRIES.indexOf(q.key) >= 0);
+  const needs = (q) => !!q && (q.official ? !!q.ft : (SKILLS.indexOf(q.skill) >= 0 || ENTRIES.indexOf(q.key) >= 0)); // official questions flag ft themselves
   const btn = (extra) => `<button type="button" class="btn sec sm ft-btn" data-ft aria-haspopup="dialog"${extra ? ' ' + extra : ''}>▦ Factor Tables</button>`;
 
   let wrap = null, trigger = null, prevOverflow = '';
